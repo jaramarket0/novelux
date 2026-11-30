@@ -5,6 +5,7 @@ import 'package:novelux/screen/auth/auth_controller.dart';
 import 'package:novelux/screen/author/author_dashboard_screen.dart';
 import 'package:novelux/screen/author/author_profile_screen.dart';
 import 'package:novelux/screen/book_preview/story_detail_screen.dart';
+import 'package:novelux/screen/me/atomic_webview_screen.dart';
 import 'package:novelux/screen/me/vip_screen.dart';
 import 'package:novelux/screen/notification_screen/controller/notifcation_controller.dart';
 import 'package:novelux/screen/notification_screen/notification_screen.dart';
@@ -18,6 +19,7 @@ import 'package:novelux/screen/reward_screen/reward_screen.dart';
 ///   {"screen": "my_books" | "rejected_stories" | "earnings" | "contest", …} — author dashboard
 ///   {"screen": "rewards"}                                — rewards & tasks
 ///   {"screen": "vip"}                                    — VIP plans
+///   {"screen": "web", "url": "https://…"}                — a page in the in-app browser (promotion pushes)
 ///   {"username": "ada"}                                  — a new follower's profile
 /// Anything else (announcements, KYC updates…) opens the notification list,
 /// so a tap always lands somewhere useful.
@@ -43,6 +45,11 @@ class NotificationRouter {
 
   static String? _slug(Map<String, dynamic> data) => _str(data, 'slug') ?? _str(data, 'story_slug');
 
+  static String? _webUrl(Map<String, dynamic> data) {
+    final url = _str(data, 'url');
+    return _str(data, 'screen') == 'web' && url != null && url.startsWith(RegExp('https?://')) ? url : null;
+  }
+
   /// Whether this payload leads to a specific screen (the notification list
   /// uses this to decide if an item is tappable).
   static bool canOpen(Map<String, dynamic>? data) {
@@ -53,6 +60,7 @@ class NotificationRouter {
         _authorScreens.contains(screen) ||
         screen == 'rewards' ||
         screen == 'vip' ||
+        _webUrl(data) != null ||
         _str(data, 'username') != null;
   }
 
@@ -77,6 +85,9 @@ class NotificationRouter {
       Get.to(() => const RewardsScreen());
     } else if (screen == 'vip') {
       Get.to(() => const VipScreen());
+    } else if (_webUrl(data) != null) {
+      final url = _webUrl(data)!;
+      Get.to(() => AtomicWebViewScreen(url: url));
     } else if (slug != null) {
       Get.to(() => StoryDetailScreen(slug: slug));
     } else if (username != null) {

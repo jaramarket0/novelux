@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:novelux/config/app_style.dart';
 import 'package:novelux/config/ad_service.dart';
 import 'package:novelux/config/api_service.dart';
 import 'package:novelux/config/app_alerts.dart';
@@ -176,8 +177,8 @@ class RewardsController extends GetxController {
                 width: double.infinity,
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.yellow[700],
-                    foregroundColor: Colors.black,
+                    backgroundColor: depperBlue,
+                    foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(28)),
@@ -376,7 +377,7 @@ class RewardsController extends GetxController {
       icon: Container(
         margin: const EdgeInsets.only(left: 8),
         width: 30, height: 30,
-        decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFE5A823)),
+        decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFC15F3C)),
         child: const Icon(LucideIcons.sparkle, color: Color(0xFF2A251F), size: 16),
       ),
       titleText: Text('Congratulations! +$coins bonus coin${coins == 1 ? '' : 's'}',
@@ -407,7 +408,7 @@ class RewardsController extends GetxController {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(26),
               gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                  colors: [Color(0xFFFFF1DA), Color(0xFFFFFBF0)]),
+                  colors: [Color(0xFFFFEDE3), Color(0xFFFFFAF6)]),
             ),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Text(done ? "You've got" : 'Ad watched!',
@@ -415,11 +416,11 @@ class RewardsController extends GetxController {
               const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                decoration: BoxDecoration(color: const Color(0x14E5A823),
+                decoration: BoxDecoration(color: const Color(0x14C15F3C),
                     borderRadius: BorderRadius.circular(14)),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Container(width: 38, height: 38,
-                      decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFE5A823)),
+                      decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFC15F3C)),
                       child: const Icon(LucideIcons.sparkle, color: Colors.white, size: 20)),
                   const SizedBox(width: 12),
                   Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -433,7 +434,7 @@ class RewardsController extends GetxController {
               const SizedBox(height: 18),
               ClipRRect(borderRadius: BorderRadius.circular(6),
                 child: LinearProgressIndicator(value: watched / required, minHeight: 8,
-                    backgroundColor: const Color(0x22E5A823), color: const Color(0xFFE5A823))),
+                    backgroundColor: const Color(0x22C15F3C), color: const Color(0xFFC15F3C))),
               const SizedBox(height: 8),
               Text('Progress: $watched/$required',
                   style: const TextStyle(color: Color(0xFF8A7A66), fontSize: 13, fontWeight: FontWeight.w600)),
@@ -442,7 +443,7 @@ class RewardsController extends GetxController {
                 width: double.infinity, height: 50,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFE5A823), foregroundColor: ink,
+                      backgroundColor: const Color(0xFFC15F3C), foregroundColor: Colors.white,
                       elevation: 0, shape: const StadiumBorder()),
                   onPressed: adReady ? () { Get.back(); watchAdTask(d); } : null,
                   child: Text(adReady ? 'Watch next ad' : 'No ad available right now',
@@ -608,18 +609,19 @@ class _RewardTheme {
   Color get ink      => dark ? Colors.white : const Color(0xFF1F1B16);
   Color get sub      => dark ? const Color(0xFFA19B92) : const Color(0xFF7A746B);
   Color get line     => dark ? const Color(0xFF2C2C32) : const Color(0xFFEEEBE5);
-  Color get gold     => const Color(0xFFE5A823);
-  Color get goldText => dark ? const Color(0xFFF0BE4E) : const Color(0xFFB07A12);
-  Color get cream    => dark ? const Color(0x24E5A823) : const Color(0xFFFDF3D8);
+  // Brand burnt orange (was gold); names kept so the widgets read the same
+  Color get gold     => const Color(0xFFC15F3C);
+  Color get goldText => dark ? const Color(0xFFEF9B70) : const Color(0xFFA84E2E);
+  Color get cream    => dark ? const Color(0x24C15F3C) : const Color(0xFFFBEDE4);
   Color get tile     => dark ? const Color(0xFF2A2A30) : const Color(0xFFF3F2EF);
-  Color get todayBg  => dark ? const Color(0xFFE5A823) : const Color(0xFF2A251F);
-  Color get todayFg  => dark ? const Color(0xFF1F1B16) : Colors.white;
-  Color get todayAcc => dark ? const Color(0xFF1F1B16) : const Color(0xFFE5A823);
+  Color get todayBg  => dark ? const Color(0xFFC15F3C) : const Color(0xFF2A251F);
+  Color get todayFg  => Colors.white;
+  Color get todayAcc => dark ? Colors.white : const Color(0xFFEF9B70);
   Color get greenBg  => dark ? const Color(0xFF1C2A20) : const Color(0xFFEBF2EC);
   Color get greenFg  => dark ? const Color(0xFF8FB79A) : const Color(0xFF6E8C76);
   Color get field    => dark ? const Color(0xFF2A2A30) : const Color(0xFFF6F4EF);
-  Color get submitBg => dark ? const Color(0xFFE5A823) : const Color(0xFF2A251F);
-  Color get submitFg => dark ? const Color(0xFF1F1B16) : Colors.white;
+  Color get submitBg => dark ? const Color(0xFFC15F3C) : const Color(0xFF2A251F);
+  Color get submitFg => Colors.white;
 }
 
 class RewardsScreen extends StatelessWidget {
@@ -714,7 +716,7 @@ class RewardsScreen extends StatelessWidget {
         width: double.infinity, height: 48,
         child: ElevatedButton(
           style: ElevatedButton.styleFrom(
-            backgroundColor: t.gold, foregroundColor: const Color(0xFF1F1B16),
+            backgroundColor: t.gold, foregroundColor: Colors.white,
             elevation: 0, shape: const StadiumBorder()),
           onPressed: () { if (_requireAccount()) Get.to(() => const RedeemScreen()); },
           child: const Text('Redeem', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
@@ -804,10 +806,10 @@ class RewardsScreen extends StatelessWidget {
                       child: CircularProgressIndicator(strokeWidth: 2, color: t.ink))
                   : Row(mainAxisSize: MainAxisSize.min, children: [
                       Icon(LucideIcons.sparkles, size: 16,
-                          color: active ? const Color(0xFF1F1B16) : t.goldText),
+                          color: active ? Colors.white : t.goldText),
                       const SizedBox(width: 8),
                       Text(label, style: TextStyle(
-                          color: active ? const Color(0xFF1F1B16) : t.goldText,
+                          color: active ? Colors.white : t.goldText,
                           fontSize: 14, fontWeight: FontWeight.w500)),
                     ]),
             ),
@@ -1176,7 +1178,7 @@ class RewardsScreen extends StatelessWidget {
 
   Widget _pill(String label, _RewardTheme t, {_PillStyle style = _PillStyle.soft, VoidCallback? onTap}) {
     final (bg, fg) = switch (style) {
-      _PillStyle.solid => (t.gold, const Color(0xFF1F1B16)),
+      _PillStyle.solid => (t.gold, Colors.white),
       _PillStyle.soft  => (t.cream, t.goldText),
       _PillStyle.dark  => (t.submitBg, t.submitFg),
       _PillStyle.muted => (t.tile, t.sub),

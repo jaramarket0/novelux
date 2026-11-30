@@ -4,6 +4,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter/material.dart';
 import 'package:novelux/config/app_alerts.dart';
 import 'package:novelux/config/app_style.dart';
+import 'package:novelux/config/network.dart';
 import 'package:novelux/core/constants/app_constants.dart';
 
 //WalletController walletController = Get.put(WalletController());
@@ -26,6 +27,7 @@ class _AtomicWebViewScreenState extends State<AtomicWebViewScreen> {
   bool isLoading = true;
   int progress = 0;
   String status = 'Loading...';
+  String? loadError; // friendly message when the page can't load
 
   @override
   void initState() {
@@ -82,7 +84,8 @@ class _AtomicWebViewScreenState extends State<AtomicWebViewScreen> {
             onLoadStart: (controller, url) {
               setState(() {
                 isLoading = true;
-                status = 'Loading ${url?.toString() ?? ''}';
+                loadError = null;
+                status = 'Loading...';
               });
             },
             onProgressChanged: (controller, newProgress) {
@@ -95,7 +98,7 @@ class _AtomicWebViewScreenState extends State<AtomicWebViewScreen> {
               setState(() {
                 isLoading = false;
                 progress = 100;
-                status = 'Loaded ${url?.toString() ?? ''}';
+                status = 'Loaded';
               });
 
               if (url.toString().startsWith(callback_url) ||
@@ -109,13 +112,38 @@ class _AtomicWebViewScreenState extends State<AtomicWebViewScreen> {
             onLoadError: (controller, url, code, message) {
               setState(() {
                 isLoading = false;
-                status = 'Error loading page: $message';
+                loadError = NetworkStatus.online.value
+                    ? "This page couldn't load. Please try again."
+                    : NetErrors.offline;
               });
               // ScaffoldMessenger.of(
               //   context,
               // ).showSnackBar(SnackBar(content: Text('Load failed: $message')));
             },
           ),
+          if (loadError != null)
+            Container(
+              color: Theme.of(context).scaffoldBackgroundColor,
+              padding: const EdgeInsets.all(32),
+              alignment: Alignment.center,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(NetworkStatus.online.value ? Icons.cloud_off_rounded : Icons.wifi_off_rounded,
+                      size: 44, color: Colors.grey),
+                  const SizedBox(height: 12),
+                  Text(loadError!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15)),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: () {
+                      setState(() => loadError = null);
+                      webViewController1?.reload();
+                    },
+                    child: const Text('Try again'),
+                  ),
+                ],
+              ),
+            ),
           if (isLoading)
             Container(
               color: Colors.black26,

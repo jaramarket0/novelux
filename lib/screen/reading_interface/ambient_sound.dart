@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:just_audio/just_audio.dart';
@@ -7,21 +10,27 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:novelux/config/api_service.dart';
 import 'package:novelux/config/app_alerts.dart';
 import 'package:novelux/config/app_style.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// A background sound from the admin-managed library.
+/// A background sound: from the admin-managed library, or one the reader
+/// added from their phone ([filePath] set, negative [id]).
 class AmbientSound {
   final int id;
   final String title;
   final String icon;
   final String url;
+  final String? filePath;
 
   const AmbientSound({
     required this.id,
     required this.title,
     required this.icon,
     required this.url,
+    this.filePath,
   });
+
+  bool get isMine => filePath != null;
 
   factory AmbientSound.fromJson(Map m) => AmbientSound(
     id: (m['id'] as num).toInt(),
@@ -68,6 +77,13 @@ class AmbientSoundController extends GetxController {
   final RxBool isBuffering = false.obs;
   final RxDouble volume = 0.5.obs;
 
+  /// The reader's own sounds. They stay on this phone (copied into the app's
+  /// storage), are never uploaded, and work offline.
+  final RxList<AmbientSound> mine = <AmbientSound>[].obs;
+  final RxBool addingMine = false.obs;
+  static const _kMine = 'ambient_my_sounds';
+  static const _maxMineMb = 50;
+
   StreamSubscription<PlayerState>? _stateSub;
 
   @override
@@ -88,6 +104,7 @@ class AmbientSoundController extends GetxController {
       }
     }).catchError((_) {});
     _player.setVolume(volume.value);
+    _loadMine();
   }
 
   @override
@@ -123,21 +140,121 @@ class AmbientSoundController extends GetxController {
     }
     current.value = sound;
     try {
-      // Cache to disk so the loop doesn't re-download the file every pass
       AudioSource source;
-      try {
-        source = LockCachingAudioSource(Uri.parse(sound.url));
-      } catch (_) {
-        source = AudioSource.uri(Uri.parse(sound.url));
+      if (sound.isMine) {
+        source = AudioSource.file(sound.filePath!);
+      } else {
+        // Cache to disk so the loop doesn't re-download the file every pass
+        try {
+          source = LockCachingAudioSource(Uri.parse(sound.url));
+        } catch (_) {
+          source = AudioSource.uri(Uri.parse(sound.url));
+        }
       }
       await _player.setAudioSource(source);
       await _player.setLoopMode(LoopMode.one);
       _player.play();
-      ApiService.ambientSoundPlayed(sound.id);
+      if (!sound.isMine) ApiService.ambientSoundPlayed(sound.id);
     } catch (_) {
       current.value = null;
-      AppAlert.error('Could not play "${sound.title}". Check your connection.');
+      AppAlert.error(
+        sound.isMine
+            ? 'Could not play "${sound.title}". The file may be damaged or in a format this phone can\'t play.'
+            : 'Could not play "${sound.title}". Check your connection.',
+      );
     }
+  }
+
+  // ── The reader's own sounds ────────────────────────────────────────────────
+
+  Future<Directory> _mineDir() async {
+    final dir = Directory('${(await getApplicationDocumentsDirectory()).path}/ambient_sounds');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  /// Saved as file names only: the app's folder path can change between
+  /// installs/updates on iOS.
+  Future<void> _loadMine() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(_kMine);
+      if (raw == null) return;
+      final dir = await _mineDir();
+      mine.assignAll([
+        for (final m in (jsonDecode(raw) as List).whereType<Map>())
+          if (File('${dir.path}/${m['file']}').existsSync())
+            AmbientSound(
+              id: (m['id'] as num).toInt(),
+              title: m['title']?.toString() ?? 'My sound',
+              icon: '🎵',
+              url: '',
+              filePath: '${dir.path}/${m['file']}',
+            ),
+      ]);
+    } catch (_) {}
+  }
+
+  Future<void> _saveMine() async {
+    final list = [
+      for (final s in mine) {'id': s.id, 'title': s.title, 'file': s.filePath!.split('/').last},
+    ];
+    await (await SharedPreferences.getInstance()).setString(_kMine, jsonEncode(list));
+  }
+
+  /// Pick an audio file from the phone, keep a copy, and start playing it.
+  Future<void> addMine() async {
+    if (addingMine.value) return;
+    FilePickerResult? picked;
+    try {
+      // Custom extensions open the Files app on iOS (FileType.audio would open
+      // the Apple Music library, which needs extra permissions)
+      picked = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac'],
+      );
+    } catch (_) {
+      try {
+        picked = await FilePicker.pickFiles(type: FileType.any);
+      } catch (_) {
+        AppAlert.error('Could not open your files.');
+        return;
+      }
+    }
+    final file = picked?.files.firstOrNull;
+    if (file == null || file.path == null) return;
+    if (file.size > _maxMineMb * 1024 * 1024) {
+      AppAlert.error('That file is over $_maxMineMb MB. Please choose a shorter sound.');
+      return;
+    }
+    addingMine.value = true;
+    try {
+      final id = -DateTime.now().millisecondsSinceEpoch;
+      final ext = file.name.contains('.') ? file.name.split('.').last.toLowerCase() : 'mp3';
+      final dest = '${(await _mineDir()).path}/${-id}.$ext';
+      await File(file.path!).copy(dest);
+      var title = file.name.contains('.') ? file.name.substring(0, file.name.lastIndexOf('.')) : file.name;
+      title = title.replaceAll(RegExp(r'[_-]+'), ' ').trim();
+      if (title.length > 40) title = title.substring(0, 40).trim();
+      final sound = AmbientSound(id: id, title: title.isEmpty ? 'My sound' : title, icon: '🎵', url: '', filePath: dest);
+      mine.insert(0, sound);
+      await _saveMine();
+      // Clean up the picker's temporary copy
+      if (Platform.isAndroid) File(file.path!).delete().catchError((_) => File(file.path!));
+      await play(sound);
+    } catch (_) {
+      AppAlert.error('Could not add "${file.name}".');
+    } finally {
+      addingMine.value = false;
+    }
+  }
+
+  Future<void> removeMine(AmbientSound sound) async {
+    if (current.value?.id == sound.id) await stop();
+    mine.removeWhere((s) => s.id == sound.id);
+    await _saveMine();
+    try {
+      await File(sound.filePath!).delete();
+    } catch (_) {}
   }
 
   Future<void> pause() => _player.pause();
@@ -186,9 +303,198 @@ class _AmbientSoundSheet extends StatefulWidget {
 }
 
 class _AmbientSoundSheetState extends State<_AmbientSoundSheet> {
-  int _selected = 0;
 
   AmbientSoundController get ctrl => widget.ctrl;
+
+  // Open on the library; the reader's own sounds are one tap away
+  int _selected = 1;
+
+  static const _gridDelegate = SliverGridDelegateWithFixedCrossAxisCount(
+    crossAxisCount: 3,
+    mainAxisSpacing: 10,
+    crossAxisSpacing: 10,
+    childAspectRatio: 1,
+  );
+
+  Widget _libraryBody(int index, Color fg, Color muted, Color card) {
+    if (ctrl.categories.isEmpty) {
+      if (ctrl.loadingLibrary.value) {
+        return const Padding(
+          padding: EdgeInsets.all(40),
+          child: Center(child: CircularProgressIndicator(color: depperBlue)),
+        );
+      }
+      return Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              ctrl.libraryError.value.isNotEmpty ? ctrl.libraryError.value : 'No sounds yet — check back soon.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: muted),
+            ),
+            if (ctrl.libraryError.value.isNotEmpty)
+              TextButton(
+                onPressed: () => ctrl.loadLibrary(force: true),
+                child: const Text('Try again'),
+              ),
+          ],
+        ),
+      );
+    }
+    final cat = ctrl.categories[index.clamp(0, ctrl.categories.length - 1)];
+    return GridView.builder(
+      shrinkWrap: true,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      gridDelegate: _gridDelegate,
+      itemCount: cat.sounds.length,
+      itemBuilder: (_, i) => _tile(cat.sounds[i], cat.icon, fg, muted, card),
+    );
+  }
+
+  Widget _mineGrid(Color fg, Color muted, Color card) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: GridView.builder(
+            shrinkWrap: true,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            gridDelegate: _gridDelegate,
+            itemCount: ctrl.mine.length + 1,
+            itemBuilder: (_, i) {
+              if (i == 0) return _addTile(fg, muted);
+              final s = ctrl.mine[i - 1];
+              return Stack(
+                children: [
+                  Positioned.fill(child: _tile(s, '🎵', fg, muted, card)),
+                  Positioned(
+                    top: 2,
+                    right: 2,
+                    child: IconButton(
+                      visualDensity: VisualDensity.compact,
+                      iconSize: 16,
+                      tooltip: 'Remove',
+                      icon: Icon(Icons.close_rounded, color: muted),
+                      onPressed: () => _confirmRemove(s),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+          child: Text(
+            'Add rain, music or any sound you love. Your sounds stay on this phone.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: muted, fontSize: 12),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _addTile(Color fg, Color muted) {
+    return Obx(
+      () => InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: ctrl.addingMine.value ? null : ctrl.addMine,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: depperBlue.withValues(alpha: 0.6), width: 1.5),
+          ),
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (ctrl.addingMine.value)
+                const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: depperBlue),
+                )
+              else
+                const Icon(Icons.add_rounded, color: depperBlue, size: 28),
+              const SizedBox(height: 6),
+              Text(
+                ctrl.addingMine.value ? 'Adding…' : 'Add a sound',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: depperBlue, fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmRemove(AmbientSound s) async {
+    final ok = await Get.dialog<bool>(
+      AlertDialog(
+        title: const Text('Remove sound?'),
+        content: Text('"${s.title}" will be removed from your sounds.'),
+        actions: [
+          TextButton(onPressed: () => Get.back(result: false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Get.back(result: true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (ok == true) await ctrl.removeMine(s);
+  }
+
+  Widget _tile(AmbientSound s, String fallbackIcon, Color fg, Color muted, Color card) {
+    return Obx(() {
+      final active = ctrl.current.value?.id == s.id;
+      final playing = active && ctrl.isPlaying.value;
+      return InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => ctrl.play(s),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          decoration: BoxDecoration(
+            color: active ? depperBlue.withValues(alpha: 0.15) : card,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: active ? depperBlue : Colors.transparent, width: 1.5),
+          ),
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                s.icon.isNotEmpty ? s.icon : (fallbackIcon.isNotEmpty ? fallbackIcon : '🎵'),
+                style: const TextStyle(fontSize: 26),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                s.title,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              if (active && ctrl.isBuffering.value)
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: depperBlue),
+                )
+              else
+                Icon(
+                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  size: 16,
+                  color: active ? depperBlue : muted,
+                ),
+            ],
+          ),
+        ),
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -254,38 +560,12 @@ class _AmbientSoundSheetState extends State<_AmbientSoundSheet> {
             ),
             Flexible(
               child: Obx(() {
-                if (ctrl.loadingLibrary.value && ctrl.categories.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.all(40),
-                    child: Center(
-                      child: CircularProgressIndicator(color: depperBlue),
-                    ),
-                  );
-                }
-                if (ctrl.categories.isEmpty) {
-                  return Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          ctrl.libraryError.value.isNotEmpty
-                              ? ctrl.libraryError.value
-                              : 'No sounds yet — check back soon.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: muted),
-                        ),
-                        if (ctrl.libraryError.value.isNotEmpty)
-                          TextButton(
-                            onPressed: () => ctrl.loadLibrary(force: true),
-                            child: const Text('Try again'),
-                          ),
-                      ],
-                    ),
-                  );
-                }
-                final sel = _selected.clamp(0, ctrl.categories.length - 1);
-                final cat = ctrl.categories[sel];
+                // Tab 0 is the reader's own sounds; the library follows (one
+                // placeholder tab while it loads or if it can't, so the
+                // reader's own sounds still work offline)
+                final cats = ctrl.categories;
+                final count = (cats.isEmpty ? 1 : cats.length) + 1;
+                final sel = _selected.clamp(0, count - 1);
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -294,15 +574,21 @@ class _AmbientSoundSheetState extends State<_AmbientSoundSheet> {
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 16),
-                        itemCount: ctrl.categories.length,
+                        itemCount: count,
                         separatorBuilder: (_, __) => const SizedBox(width: 8),
                         itemBuilder: (_, i) {
-                          final c = ctrl.categories[i];
                           final on = i == sel;
+                          final String label;
+                          if (i == 0) {
+                            label = '🎧 My sounds';
+                          } else if (cats.isEmpty) {
+                            label = 'Sounds';
+                          } else {
+                            final c = cats[i - 1];
+                            label = '${c.icon.isNotEmpty ? '${c.icon} ' : ''}${c.name}';
+                          }
                           return ChoiceChip(
-                            label: Text(
-                              '${c.icon.isNotEmpty ? '${c.icon} ' : ''}${c.name}',
-                            ),
+                            label: Text(label),
                             selected: on,
                             onSelected: (_) => setState(() => _selected = i),
                             selectedColor: depperBlue,
@@ -319,90 +605,9 @@ class _AmbientSoundSheetState extends State<_AmbientSoundSheet> {
                     ),
                     const SizedBox(height: 12),
                     Flexible(
-                      child: GridView.builder(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 3,
-                              mainAxisSpacing: 10,
-                              crossAxisSpacing: 10,
-                              childAspectRatio: 1,
-                            ),
-                        itemCount: cat.sounds.length,
-                        itemBuilder: (_, i) {
-                          final s = cat.sounds[i];
-                          return Obx(() {
-                            final active = ctrl.current.value?.id == s.id;
-                            final playing = active && ctrl.isPlaying.value;
-                            return InkWell(
-                              borderRadius: BorderRadius.circular(14),
-                              onTap: () => ctrl.play(s),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 150),
-                                decoration: BoxDecoration(
-                                  color:
-                                      active
-                                          ? depperBlue.withValues(alpha: 0.15)
-                                          : card,
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color:
-                                        active
-                                            ? depperBlue
-                                            : Colors.transparent,
-                                    width: 1.5,
-                                  ),
-                                ),
-                                padding: const EdgeInsets.all(8),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      s.icon.isNotEmpty
-                                          ? s.icon
-                                          : (cat.icon.isNotEmpty
-                                              ? cat.icon
-                                              : '🎵'),
-                                      style: const TextStyle(fontSize: 26),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      s.title,
-                                      maxLines: 2,
-                                      textAlign: TextAlign.center,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: fg,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    if (active && ctrl.isBuffering.value)
-                                      const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: depperBlue,
-                                        ),
-                                      )
-                                    else
-                                      Icon(
-                                        playing
-                                            ? Icons.pause_rounded
-                                            : Icons.play_arrow_rounded,
-                                        size: 16,
-                                        color: active ? depperBlue : muted,
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          });
-                        },
-                      ),
+                      child: sel == 0
+                          ? _mineGrid(fg, muted, card)
+                          : _libraryBody(sel - 1, fg, muted, card),
                     ),
                   ],
                 );

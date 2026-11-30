@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:novelux/config/app_style.dart';
 import 'package:novelux/config/local_storage.dart';
+import 'package:novelux/config/promo_service.dart';
 import 'package:novelux/screen/auth/auth_controller.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -29,6 +30,10 @@ class _SplashScreenState extends State<SplashScreen>
       end: 1,
     ).animate(CurvedAnimation(parent: _animCtrl, curve: Curves.easeIn));
     _animCtrl.forward();
+    // Get this launch's book promotion ready while the splash is showing
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) PromoService.prefetch(context);
+    });
     _navigate();
   }
 

@@ -40,12 +40,9 @@ class _MainScreenState extends State<MainScreen> {
       // Otherwise the reader landed on home: show a book promotion, if any
       // (at most one per launch, each only once per reader).
       if (!launchedByPush) {
-        Future.delayed(const Duration(milliseconds: 1200), () {
-          if (!mounted) return;
-          PromoService.maybeShow(
-            stillOnHome: () => mounted && (ModalRoute.of(context)?.isCurrent ?? false),
-          );
-        });
+        PromoService.maybeShow(
+          stillOnHome: () => mounted && (ModalRoute.of(context)?.isCurrent ?? false),
+        );
       }
     });
   }

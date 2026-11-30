@@ -1,5 +1,6 @@
 import 'dart:developer' as myLog;
 import 'dart:ui' as ui;
+import 'package:novelux/config/network.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:novelux/config/app_alerts.dart';
 import 'package:flutter/material.dart';
@@ -2639,10 +2640,15 @@ class _LoadError extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(LucideIcons.bookX, color: p.sub, size: 40),
+                  Icon(failed && !NetworkStatus.online.value ? LucideIcons.wifiOff : LucideIcons.bookX,
+                      color: p.sub, size: 40),
                   const SizedBox(height: 12),
                   Text(
-                    failed ? "Couldn't load this story" : 'Story not found',
+                    !failed
+                        ? 'Story not found'
+                        : NetworkStatus.online.value
+                            ? "Couldn't load this story"
+                            : "You're offline",
                     style: TextStyle(
                       color: p.txt,
                       fontSize: 16,

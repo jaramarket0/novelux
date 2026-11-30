@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:novelux/config/ThemeController.dart';
+import 'package:novelux/config/network.dart';
 import 'package:novelux/config/api_service.dart';
 import 'package:novelux/config/app_style.dart';
 import 'package:novelux/screen/book_preview/story_detail_screen.dart';
@@ -35,7 +36,7 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> {
         if (mounted) setState(() { _error = resp['error']?.toString() ?? 'Failed to load'; _loading = false; });
       }
     } catch (e) {
-      if (mounted) setState(() { _error = e.toString(); _loading = false; });
+      if (mounted) setState(() { _error = NetErrors.forException(e); _loading = false; });
     }
   }
 

@@ -50,3 +50,12 @@ post_install do |installer|
     end
   end
 end
+
+# Book covers on iPhone push notifications.
+# 1) In Xcode create the "NotificationService" target first (File → New → Target →
+#    Notification Service Extension), 2) then remove the "#" from the 4 lines below
+#    and run `pod install`. Running pod install before the target exists fails.
+# target 'NotificationService' do
+#   use_frameworks!
+#   pod 'FirebaseMessaging'
+# end

@@ -1547,16 +1547,17 @@ class _MePalette {
   });
 
   static const dark = _MePalette(
-    bg: Color(0xFF171513),
-    card: Color(0xFF24211E),
-    title: Color(0xFFF7F1E9),
-    secondary: Color(0xFFC5BAB0),
-    muted: Color(0xFF9F9287),
+    // Same neutral darks as Discover / Library / Rewards
+    bg: Color(0xFF0d0d0f),
+    card: Color(0xFF1e1e22),
+    title: Color(0xFFF5F5F5),
+    secondary: Color(0xFFBDBDBD),
+    muted: Color(0xFF9E9E9E),
     accent: Color(0xFFEF9B70),
     primary: Color(0xFFC65D32),
-    divider: Color(0xFF3B332C),
-    chip: Color(0xFF302A25),
-    chipBorder: Color(0xFF3B332C),
+    divider: Color(0xFF2a2a2a),
+    chip: Color(0xFF26262b),
+    chipBorder: Color(0xFF2a2a2a),
     emblem: Color(0xFF3D281F),
     vipBg: Color(0xFF35241C),
     vipBorder: Color(0xFF71422D),

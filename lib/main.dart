@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 
 import 'package:cupertino_native_better/cupertino_native_better.dart'
     show CNTabBarRouteObserver;
@@ -7,10 +7,14 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:get/get.dart';
+import 'package:novelux/config/network.dart';
+import 'package:novelux/widgets/connectivity_banner.dart';
 import 'package:novelux/screen/listen/listen_chat_head.dart';
 import 'dart:convert';
 
@@ -79,33 +83,56 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 void _handleForegroundMessage(RemoteMessage message) {
   myLog.log('Received a foreground message!');
   myLog.log('Message data: ${message.data}');
+  final notification = message.notification;
+  if (notification == null || notification.android == null || kIsWeb) return;
+  // Android doesn't draw a push while the app is open, so we show it — with
+  // the book cover when the push has one (iOS uses its own banner).
+  _showForegroundNotification(notification, message.data);
+}
 
-  if (message.notification != null) {
-    myLog.log('Notification: ${message.notification}');
-    final notification = message.notification!;
-    if (message.notification?.android != null && !kIsWeb) {
-      flutterLocalNotificationsPlugin.show(
-        id: notification.hashCode,
-        title: notification.title,
-        body: notification.body,
-        payload: jsonEncode(message.data),
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'high_importance_channel',
-            'High Importance Notifications',
-            channelDescription: 'Used for important notifications.',
-            importance: Importance.max,
-            priority: Priority.max,
-            playSound: true,
-            enableVibration: true,
-            fullScreenIntent: true,
-            ticker: 'ticker',
-            icon: 'ic_notification',
-          ),
-        ),
-      );
+Future<void> _showForegroundNotification(RemoteNotification notification, Map<String, dynamic> data) async {
+  StyleInformation? style;
+  AndroidBitmap<Object>? largeIcon;
+  final imageUrl = notification.android?.imageUrl;
+  if (imageUrl != null && imageUrl.isNotEmpty) {
+    try {
+      final res = await http.get(Uri.parse(imageUrl)).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+        final dir = await getTemporaryDirectory();
+        final file = File('${dir.path}/push_${notification.hashCode}.img');
+        await file.writeAsBytes(res.bodyBytes);
+        final bitmap = FilePathAndroidBitmap(file.path);
+        largeIcon = bitmap;
+        style = BigPictureStyleInformation(bitmap,
+            largeIcon: bitmap, hideExpandedLargeIcon: true,
+            contentTitle: notification.title, summaryText: notification.body);
+      }
+    } catch (e) {
+      myLog.log('Push image download failed: $e');   // show it without the picture
     }
   }
+  await flutterLocalNotificationsPlugin.show(
+    id: notification.hashCode,
+    title: notification.title,
+    body: notification.body,
+    payload: jsonEncode(data),
+    notificationDetails: NotificationDetails(
+      android: AndroidNotificationDetails(
+        'high_importance_channel',
+        'High Importance Notifications',
+        channelDescription: 'Used for important notifications.',
+        importance: Importance.max,
+        priority: Priority.max,
+        playSound: true,
+        enableVibration: true,
+        fullScreenIntent: true,
+        ticker: 'ticker',
+        icon: 'ic_notification',
+        largeIcon: largeIcon,
+        styleInformation: style,
+      ),
+    ),
+  );
 }
 
 // ─── Local notifications init ────────────────────────────────────────────────
@@ -214,6 +241,9 @@ Future<void> _setupFcmInBackground(SendTokenService sendTokenService) async {
       }
     }
 
+    // iOS: show pushes as banners even while the app is open
+    await fcm.setForegroundNotificationPresentationOptions(alert: true, badge: true, sound: true);
+
     // Register message listeners
     FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
     FirebaseMessaging.onMessageOpenedApp.listen((msg) {
@@ -284,6 +314,9 @@ void main() async {
   }
 
   Get.put(DataBase());
+
+  // Online/offline: friendlier errors and the small "You're offline" notice
+  unawaited(NetworkStatus.start());
 
   // IAPService: timeout on isAvailable() prevents iOS StoreKit from blocking startup
   await Get.putAsync<IAPService>(() async {
@@ -365,6 +398,7 @@ class MyApp extends StatelessWidget {
               children: [
                 if (child != null) child,
                 const ListenChatHeadLayer(),
+                const ConnectivityBanner(),
               ],
             ),
       ),

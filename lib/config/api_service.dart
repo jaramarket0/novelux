@@ -3379,6 +3379,7 @@ import 'dart:io' show Platform;
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import 'package:novelux/config/local_storage.dart';
+import 'package:novelux/config/network.dart';
 
 /// Sent as X-Platform on every API call. The backend withholds 18+ and
 /// explicit stories from iOS so the App Store listing can stay below an 18+
@@ -3400,6 +3401,9 @@ class ApiService {
   // Use http://YOUR_PC_IP:8000/api for physical device
 
   static final DataBase _db = Get.find<DataBase>();
+
+  // Generous: the free server can take ~50s to wake up
+  static const _timeout = Duration(seconds: 60);
 
   // ── Generic request handler ────────────────────────────────────────────────
   static Future<Map<String, dynamic>> _request(
@@ -3424,37 +3428,45 @@ class ApiService {
     try {
       switch (method.toUpperCase()) {
         case 'GET':
-          response = await http.get(uri, headers: headers);
+          response = await http.get(uri, headers: headers).timeout(_timeout);
           break;
         case 'POST':
           response = await http.post(
             uri,
             headers: headers,
             body: body != null ? jsonEncode(body) : null,
-          );
+          ).timeout(_timeout);
           break;
         case 'PATCH':
           response = await http.patch(
             uri,
             headers: headers,
             body: body != null ? jsonEncode(body) : null,
-          );
+          ).timeout(_timeout);
           break;
         case 'DELETE':
           response = await http.delete(
             uri,
             headers: headers,
             body: body != null ? jsonEncode(body) : null,
-          );
+          ).timeout(_timeout);
           break;
         default:
           throw Exception('Unsupported HTTP method: $method');
       }
 
       final bodyStr = utf8.decode(response.bodyBytes).trim();
-      final decoded = bodyStr.isEmpty ? <String, dynamic>{} : jsonDecode(bodyStr);
+      final ok = response.statusCode >= 200 && response.statusCode < 300;
+      dynamic decoded;
+      try {
+        decoded = bodyStr.isEmpty ? <String, dynamic>{} : jsonDecode(bodyStr);
+      } on FormatException {
+        // Not JSON (e.g. the host's HTML error page): never show it to readers
+        if (ok) rethrow;
+        decoded = <String, dynamic>{};
+      }
 
-      if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (ok) {
         return {
           'success': true,
           'data': decoded,
@@ -3465,11 +3477,12 @@ class ApiService {
           'success': false,
           'data': decoded,
           'status': response.statusCode,
-          'error': _extractError(decoded),
+          'error': NetErrors.forStatus(response.statusCode) ?? _extractError(decoded),
         };
       }
     } catch (e) {
-      return {'success': false, 'error': 'Network error: $e', 'status': 0};
+      debugPrint('[API] $method $endpoint failed: $e');
+      return {'success': false, 'error': NetErrors.forException(e), 'status': 0};
     }
   }
 
@@ -3490,6 +3503,7 @@ class ApiService {
   }
 
   static String _extractError(dynamic decoded) {
+    if (decoded is Map && decoded.isEmpty) return NetErrors.unknown;
     if (decoded is Map) {
       if (decoded.containsKey('detail')) {
         return decoded['detail'].toString();
