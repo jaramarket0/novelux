@@ -5,7 +5,7 @@ import UserNotifications
 import google_mobile_ads
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, AVSpeechSynthesizerDelegate {
+@objc class AppDelegate: FlutterAppDelegate, AVSpeechSynthesizerDelegate, FlutterImplicitEngineDelegate {
   private let ttsChannelName = "novelux/tts"
   private let mediaChannelName = "novelux/media_notification"
   private var ttsChannel: FlutterMethodChannel?
@@ -21,23 +21,27 @@ import google_mobile_ads
     UNUserNotificationCenter.current().delegate = self
     application.registerForRemoteNotifications()
 
-    GeneratedPluginRegistrant.register(with: self)
+    speechSynthesizer.delegate = self
+
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  // UIScene lifecycle: plugins, platform channels and platform views must be
+  // created here rather than in didFinishLaunchingWithOptions, because the
+  // FlutterViewController and window do not exist yet at launch.
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     FLTGoogleMobileAdsPlugin.registerNativeAdFactory(
-      self,
+      engineBridge.pluginRegistry,
       factoryId: "novelux_native_ad",
       nativeAdFactory: NativeAdFactoryImpl()
     )
 
-    speechSynthesizer.delegate = self
-
-    if let controller = window?.rootViewController as? FlutterViewController {
-      ttsChannel = FlutterMethodChannel(name: ttsChannelName, binaryMessenger: controller.binaryMessenger)
-      mediaChannel = FlutterMethodChannel(name: mediaChannelName, binaryMessenger: controller.binaryMessenger)
-      setupTtsChannel()
-      setupMediaChannel()
-    }
-
-    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    let messenger = engineBridge.applicationRegistrar.messenger()
+    ttsChannel = FlutterMethodChannel(name: ttsChannelName, binaryMessenger: messenger)
+    mediaChannel = FlutterMethodChannel(name: mediaChannelName, binaryMessenger: messenger)
+    setupTtsChannel()
+    setupMediaChannel()
   }
 
   private func setupTtsChannel() {
